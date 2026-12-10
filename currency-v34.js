@@ -5,6 +5,8 @@
   const CURRENCIES={
     AED:{code:'AED',factor:1,decimals:0},
     USD:{code:'USD',factor:1/BASE_AED_PER_USD,decimals:2},
+    CNY:{code:'CNY',factor:null,decimals:2},
+    THB:{code:'THB',factor:null,decimals:2},
     SAR:{code:'SAR',factor:SAR_PER_USD/BASE_AED_PER_USD,decimals:2}
   };
   let currency='AED';
@@ -15,7 +17,7 @@
 
   window.quoteDetailCurrency=aed=>`${cfg().code} ${convert(aed).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 
-  function loadCurrency(){try{const x=localStorage.getItem('jq_display_currency_v34');currency=CURRENCIES[x]?x:'AED'}catch(e){currency='AED'}}
+  function loadCurrency(){try{const x=localStorage.getItem('jq_display_currency_v34');currency=CURRENCIES[x]&&CURRENCIES[x].factor!==null?x:'AED'}catch(e){currency='AED'}}
   function saveCurrency(){try{localStorage.setItem('jq_display_currency_v34',currency)}catch(e){}}
   function setVersion(){const v=document.querySelector('.version');/* Core page owns its version label. */}
 
@@ -40,7 +42,8 @@
   function selectorHtml(compact=false){
     return `<div class="${compact?'currency-card currency-mini':'currency-card'}" data-currency-selector>
       <div class="currency-head"><strong>最终展示货币</strong><small>只改变最终金额和客户报价展示，不改变内部 RMB→AED 成本模型。</small></div>
-      <div class="currency-seg">${['AED','USD','SAR'].map(c=>`<button type="button" data-currency="${c}">${c}</button>`).join('')}</div>
+      <div class="currency-seg">${['AED','USD','SAR','CNY','THB'].map(c=>`<button type="button" data-currency="${c}">${c}</button>`).join('')}</div>
+      <small data-fx-status>人民币／泰铢选择时获取在线汇率</small>
     </div>`;
   }
 
@@ -123,7 +126,35 @@
   }
 
   function refreshAll(r){syncButtons();renderCurrencyMetric(r||window.__currencyLastCalc);renderHomeBanner();renderCartPrices();renderCustomerQuote();renderSim();renderHistoryCurrency()}
-  function setCurrency(code){if(!CURRENCIES[code])return;currency=code;saveCurrency();refreshAll();window.showFlowToast?.(`最终展示货币：${code}`)}
+  let fxRequest=null,fxUpdated=0,fxMessage='人民币／泰铢选择时获取在线汇率',selectionToken=0;
+  function fxStatus(message){fxMessage=message;document.querySelectorAll('[data-fx-status]').forEach(el=>el.textContent=message);}
+  async function loadOnlineFx(){
+    if(fxRequest)return fxRequest;
+    fxRequest=(async()=>{
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+      try{
+        const response=await fetch('https://open.er-api.com/v6/latest/AED',{signal:controller.signal,cache:'no-store'});
+        if(!response.ok)throw Error('HTTP '+response.status);
+        const data=await response.json();
+        if(data.result!=='success'||data.base_code!=='AED'||!['CNY','THB'].every(code=>Number.isFinite(data.rates?.[code])&&data.rates[code]>0))throw Error('Invalid rates');
+        CURRENCIES.CNY.factor=data.rates.CNY;CURRENCIES.THB.factor=data.rates.THB;
+        fxUpdated=Date.now();
+        fxStatus('在线汇率更新于 '+new Date(data.time_last_update_unix*1000).toLocaleString()+' · ExchangeRate-API（按来源周期更新，非逐笔行情）');
+      }finally{clearTimeout(timer);}
+    })().finally(()=>{fxRequest=null;});
+    return fxRequest;
+  }
+  async function setCurrency(code){
+    if(!CURRENCIES[code])return;
+    const token=++selectionToken;
+    if(['CNY','THB'].includes(code)&&Date.now()-fxUpdated>300000){
+      fxStatus('正在获取在线汇率…');
+      try{await loadOnlineFx();}catch(e){fxStatus('汇率获取失败，保留当前货币，请重试');return;}
+    }
+    if(token!==selectionToken)return;
+    currency=code;saveCurrency();refreshAll();fxStatus(fxMessage);window.showFlowToast?.('最终展示货币：'+code);
+  }
+
 
   function wrapCore(){
     const baseCalc=window.calculate;
