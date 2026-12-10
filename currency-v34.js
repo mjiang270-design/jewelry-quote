@@ -3,7 +3,7 @@
   const $=id=>document.getElementById(id);
   const BASE_AED_PER_USD=3.6725, SAR_PER_USD=3.75;
   const CURRENCIES={
-    AED:{code:'AED',factor:1,decimals:0},
+    AED:{code:'AED',factor:1,decimals:2},
     USD:{code:'USD',factor:1/BASE_AED_PER_USD,decimals:2},
     CNY:{code:'CNY',factor:null,decimals:2},
     THB:{code:'THB',factor:null,decimals:2},
